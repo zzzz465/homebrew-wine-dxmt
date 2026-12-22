@@ -1,0 +1,131 @@
+--- a/dlls/winemac.drv/macdrv.h
++++ b/dlls/winemac.drv/macdrv.h
+@@ -244,6 +244,8 @@
+     unsigned int        per_pixel_alpha : 1;    /* is window using per-pixel alpha? */
+     unsigned int        minimized : 1;          /* is window minimized? */
+     unsigned int        fullscreen : 1;         /* is the window visible rect fullscreen? (unrelated to native AppKit/Cocoa fullscreen) */
++
++    struct client_surface *dxmt_client_surface; /* surface created on behalf of DXMT */
+ };
+ 
+ struct macdrv_client_surface
+--- a/dlls/winemac.drv/macdrv_main.c
++++ b/dlls/winemac.drv/macdrv_main.c
+@@ -631,5 +631,93 @@
+ };
+ 
+ C_ASSERT( ARRAYSIZE(__wine_unix_call_wow64_funcs) == unix_funcs_count );
++
++/* DXMT (3Shain/dxmt) looks this table up with dlsym(RTLD_DEFAULT, "macdrv_functions").
++ * Both layouts below are DXMT's ABI and must not follow changes to the driver's own structs. */
++struct dxmt_macdrv_win_data
++{
++    HWND                    hwnd;
++    WineWindow             *cocoa_window;
++    WineContentView        *cocoa_view;
++    WineContentView        *client_cocoa_view;
++    struct macdrv_win_data *data;
++};
++
++struct macdrv_functions_t
++{
++    void (*macdrv_init_display_devices)(BOOL);
++    struct dxmt_macdrv_win_data *(*get_win_data)(HWND hwnd);
++    void (*release_win_data)(struct dxmt_macdrv_win_data *data);
++    WineWindow *(*macdrv_get_cocoa_window)(HWND hwnd, BOOL require_on_screen);
++    MTLDevice_id (*macdrv_create_metal_device)(void);
++    void (*macdrv_release_metal_device)(MTLDevice_id device);
++    WineMetalView *(*macdrv_view_create_metal_view)(WineContentView *view, MTLDevice_id device);
++    CAMetalLayer *(*macdrv_view_get_metal_layer)(WineMetalView *view);
++    void (*macdrv_view_release_metal_view)(WineMetalView *view);
++    void (*on_main_thread)(void *block);
++};
++C_ASSERT(sizeof(struct macdrv_functions_t) == 80);
++
++static struct dxmt_macdrv_win_data *dxmt_get_win_data(HWND hwnd)
++{
++    struct dxmt_macdrv_win_data *dxmt_data;
++    struct macdrv_win_data *data;
++
++    TRACE("%p\n", hwnd);
++
++    if (!(data = get_win_data(hwnd))) return NULL;
++
++    if (!data->client_view)
++    {
++        struct client_surface *surface = data->dxmt_client_surface;
++
++        /* win32u takes its surface lock before the win data lock, so don't hold the latter here */
++        release_win_data(data);
++        if (surface) client_surface_present(surface);
++        else surface = macdrv_CreateClientSurface(hwnd, 0, FALSE);
++
++        if (!(data = get_win_data(hwnd)))
++        {
++            client_surface_release(surface);
++            return NULL;
++        }
++        data->dxmt_client_surface = surface;
++    }
+ 
++    if (!(dxmt_data = calloc(1, sizeof(*dxmt_data))))
++    {
++        release_win_data(data);
++        return NULL;
++    }
++    dxmt_data->hwnd = hwnd;
++    dxmt_data->cocoa_window = data->cocoa_window;
++    dxmt_data->client_cocoa_view = data->client_view;
++    dxmt_data->data = data;
++    return dxmt_data;
++}
++
++static void dxmt_release_win_data(struct dxmt_macdrv_win_data *dxmt_data)
++{
++    if (!dxmt_data) return;
++    release_win_data(dxmt_data->data);
++    free(dxmt_data);
++}
++
++static WineWindow *dxmt_get_cocoa_window(HWND hwnd, BOOL require_on_screen)
++{
++    return macdrv_get_cocoa_window(hwnd, require_on_screen);
++}
++
++DECLSPEC_EXPORT struct macdrv_functions_t macdrv_functions =
++{
++    .get_win_data = dxmt_get_win_data,
++    .release_win_data = dxmt_release_win_data,
++    .macdrv_get_cocoa_window = dxmt_get_cocoa_window,
++    .macdrv_create_metal_device = macdrv_create_metal_device,
++    .macdrv_release_metal_device = macdrv_release_metal_device,
++    .macdrv_view_create_metal_view = macdrv_view_create_metal_view,
++    .macdrv_view_get_metal_layer = macdrv_view_get_metal_layer,
++    .macdrv_view_release_metal_view = macdrv_view_release_metal_view,
++};
++
+ #endif /* _WIN64 */
+--- a/dlls/winemac.drv/window.c
++++ b/dlls/winemac.drv/window.c
+@@ -1275,6 +1275,7 @@
+ void macdrv_DestroyWindow(HWND hwnd)
+ {
+     struct macdrv_win_data *data;
++    struct client_surface *dxmt_client_surface;
+ 
+     TRACE("%p\n", hwnd);
+ 
+@@ -1284,9 +1285,13 @@
+ 
+     destroy_cocoa_window(data);
+ 
++    dxmt_client_surface = data->dxmt_client_surface;
++
+     CFDictionaryRemoveValue(win_datas, hwnd);
+     release_win_data(data);
+     free(data);
++
++    if (dxmt_client_surface) client_surface_release(dxmt_client_surface);
+ }
+ 
+ 

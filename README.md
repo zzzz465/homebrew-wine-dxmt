@@ -10,12 +10,12 @@ For technical details on patches applied, see [TECHNICAL.md](./TECHNICAL.md).
 
 ## What's included
 
-- Wine Staging 11.8 (custom MacPorts build) + CrossOver CEF injection patch (Steam UI fix)
-- Gcenx CW-HACK for Rosetta 2 compatibility
+- Wine Staging 11.23 ([Gcenx build](https://github.com/Gcenx/macOS_Wine_builds), including GStreamer and MoltenVK)
+- CrossOver CEF injection patch (Steam UI fix)
 - Proton mfreadwrite patch (VGA/BGA video background rendering fix)
-- DXMT v0.80 (DirectX 11-to-Metal translation)
-- DXMT Metal view frame sync patch (in-game resolution change fix)
-- Bundled official GStreamer framework for GLib/GStreamer (75% loading freeze fix, H.264/VP9 video)
+- DXMT v0.81 (DirectX 11-to-Metal translation) with a Metal view frame sync patch (in-game resolution change fix)
+
+Requires macOS 15 (Sequoia) or later.
 
 ## Install
 

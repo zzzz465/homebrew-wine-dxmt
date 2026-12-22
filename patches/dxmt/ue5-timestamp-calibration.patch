@@ -1,0 +1,38 @@
+diff --git a/src/d3d11/d3d11_query.cpp b/src/d3d11/d3d11_query.cpp
+index fd44ebd..2f33581 100644
+--- a/src/d3d11/d3d11_query.cpp
++++ b/src/d3d11/d3d11_query.cpp
+@@ -87,7 +87,8 @@ class MTLD3D11TimestampQueryImpl : public MTLD3DQueryBase<MTLD3D11TimestampQuery
+   QueryState state_ = QueryState::Signaled;
+ 
+   Rc<TimestampQuery> query_ = new TimestampQuery();
+-  uint64_t latest_value_ = 0;
++  // UE5.6 asserts on a zero GPU timestamp during calibration.
++  uint64_t latest_value_ = 1;
+ 
+   virtual UINT STDMETHODCALLTYPE
+   GetDataSize() override {
+@@ -102,7 +103,9 @@ class MTLD3D11TimestampQueryImpl : public MTLD3DQueryBase<MTLD3D11TimestampQuery
+       state_ = QueryState::Signaled;
+       return S_OK;
+     }
+-    return S_FALSE;
++    // UE5.6 gives up on calibration after a few S_FALSE results.
++    *((uint64_t *)data) = latest_value_;
++    return S_OK;
+   }
+ 
+   virtual TimestampQuery *
+diff --git a/src/d3d11/d3d11_query.hpp b/src/d3d11/d3d11_query.hpp
+index 9b7f2c2..5c5ebc3 100644
+--- a/src/d3d11/d3d11_query.hpp
++++ b/src/d3d11/d3d11_query.hpp
+@@ -138,7 +138,7 @@ public:
+ 
+   EventState CheckEventState(uint64_t coherent_seq_id) override {
+     if (state == QueryState::Undefined)
+-      return EventState::Invalid;
++      return EventState::Signaled;
+     if (should_be_signaled_at <= coherent_seq_id) {
+       state = QueryState::Signaled;
+       stall_counter = 0;

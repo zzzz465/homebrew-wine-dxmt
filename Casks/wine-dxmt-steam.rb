@@ -1,16 +1,16 @@
 cask "wine-dxmt-steam" do
-  version "11.8_mm1"
-  sha256 "236e517c12b8adf2092607742c4337632f7b03ffc06e4341bc5fc0a8f0160a9f"
+  version "11.23_1"
+  sha256 "4b24602e63f243d19415aefc25d8d1bf4529d9a1f7ff95773eafdc83725a43e1"
 
-  # Same tarball as wine-dxmt — postflight only uses /usr/local/bin/wine-dxmt
-  # symlink (provided by wine-dxmt cask dependency) and the WINE prefix.
-  url "https://github.com/zzzz465/homebrew-wine-dxmt/releases/download/v#{version}/wine-staging-#{version}-osx64.tar.xz"
+  # Same tarball as wine-dxmt — postflight only uses the wine-dxmt command
+  # (provided by the wine-dxmt cask dependency) and the Wine prefix.
+  url "https://github.com/zzzz465/homebrew-wine-dxmt/releases/download/v#{version}/wine-dxmt-#{version}.tar.xz"
   name "Wine DXMT with Steam"
   desc "Patched Wine Staging + DXMT + Steam prefix setup for macOS gaming"
   homepage "https://github.com/zzzz465/homebrew-wine-dxmt"
 
   depends_on cask: "wine-dxmt"
-  depends_on macos: ">= :ventura"
+  depends_on macos: :sequoia
 
   preflight do
     ohai "Ensuring wine-dxmt is up to date..."
@@ -21,10 +21,8 @@ cask "wine-dxmt-steam" do
   end
 
   postflight do
-    # Resolve active wine-dxmt install dir via /usr/local/bin/wine-dxmt symlink
-    # (wine-dxmt cask keeps its binaries under ~/Wine/dxmt/<staging-version>/).
-    wine_dxmt = "/usr/local/bin/wine-dxmt"
-    wine_dir = File.dirname(File.dirname(File.realpath(wine_dxmt)))
+    wine_dxmt = "#{HOMEBREW_PREFIX}/bin/wine-dxmt"
+    wine_dir = "#{ENV["HOME"]}/Wine/dxmt"
     config_dir = "#{ENV["HOME"]}/.config/wine-dxmt"
 
     # Use existing prefix from env, or default
@@ -72,7 +70,8 @@ cask "wine-dxmt-steam" do
     end
 
     # --- 4. Create wine-dxmt-steam launcher ---
-    launcher = "#{wine_dir}/bin/wine-dxmt-steam"
+    # Kept outside wine_dir, which the wine-dxmt cask replaces on every upgrade.
+    launcher = "#{config_dir}/wine-dxmt-steam"
     File.write(launcher, <<~'SCRIPT')
 #!/bin/bash
 CONFIG_DIR="$HOME/.config/wine-dxmt"
@@ -127,8 +126,8 @@ if [[ "$1" == "add-game" ]]; then
   mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
   cat > "$APP_DIR/Contents/MacOS/launch" << LAUNCH
 #!/bin/bash
-export PATH="/usr/local/bin:/opt/homebrew/bin:\$PATH"
-exec /usr/local/bin/wine-dxmt-steam -applaunch $APPID
+export PATH="/opt/homebrew/bin:\$PATH"
+exec wine-dxmt-steam -applaunch $APPID
 LAUNCH
   chmod +x "$APP_DIR/Contents/MacOS/launch"
 
@@ -170,15 +169,21 @@ else
   PREFIX="$HOME/Bottles/DXMT"
 fi
 
-WINE_DXMT_BIN=$(stat -f '%Y' /usr/local/bin/wine-dxmt 2>/dev/null)
-if [[ -z "$WINE_DXMT_BIN" || ! -f "$WINE_DXMT_BIN" ]]; then
-  echo "Error: /usr/local/bin/wine-dxmt symlink is missing or broken."
+WINE_DXMT_DIR="$HOME/Wine/dxmt"
+if [[ ! -x "$WINE_DXMT_DIR/bin/wine-dxmt" ]]; then
+  echo "Error: Wine DXMT is not installed in $WINE_DXMT_DIR."
   echo "Reinstall the wine-dxmt cask: brew reinstall --cask wine-dxmt"
   exit 1
 fi
-WINE_DXMT_DIR=$(dirname "$(dirname "$WINE_DXMT_BIN")")
+export WINEPREFIX="$PREFIX"
+export PATH="$WINE_DXMT_DIR/bin:$PATH"
 LOCK="$CONFIG_DIR/steam-installing.lock"
 STEAM="$PREFIX/drive_c/Program Files (x86)/Steam/steam.exe"
+
+if [[ "$1" == "shutdown" ]]; then
+  "$WINE_DXMT_DIR/bin/wineserver" -k
+  exit 0
+fi
 
 # Wait if background installation is in progress
 if [[ -f "$LOCK" ]]; then
@@ -191,10 +196,10 @@ fi
 if [[ ! -f "$STEAM" ]]; then
   echo "Steam not found. Installing..."
   curl -sLo /tmp/SteamSetup.exe https://cdn.akamai.steamstatic.com/client/installer/SteamSetup.exe
-  WINEPREFIX="$PREFIX" wine-dxmt /tmp/SteamSetup.exe /S
+  wine-dxmt /tmp/SteamSetup.exe /S
   rm -f /tmp/SteamSetup.exe
   # Kill wineserver left by installer
-  WINEPREFIX="$PREFIX" "$WINE_DXMT_DIR/bin/wineserver" -k 2>/dev/null
+  "$WINE_DXMT_DIR/bin/wineserver" -k 2>/dev/null
 fi
 
 echo "Launching Steam..."
@@ -203,13 +208,13 @@ disown
 echo "Steam launched in background (PID $!)."
 SCRIPT
     system "/bin/chmod", "+x", launcher
-    system "/bin/mkdir", "-p", "/usr/local/bin"
-    system "/bin/ln", "-sf", launcher, "/usr/local/bin/wine-dxmt-steam"
+    system "/bin/ln", "-sf", launcher, "#{HOMEBREW_PREFIX}/bin/wine-dxmt-steam"
   end
 
   uninstall delete: [
-    "/usr/local/bin/wine-dxmt-steam",
-    *Dir.glob("#{ENV["HOME"]}/Wine/dxmt/*/bin/wine-dxmt-steam"),
+    "#{HOMEBREW_PREFIX}/bin/wine-dxmt-steam",
+    "/usr/local/bin/wine-dxmt-steam", # created by versions before 11.23
+    "#{ENV["HOME"]}/.config/wine-dxmt/wine-dxmt-steam",
   ]
 
   caveats <<~EOS

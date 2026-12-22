@@ -1,0 +1,25 @@
+diff --git a/src/winemetal/unix/winemetal_unix.c b/src/winemetal/unix/winemetal_unix.c
+index 2776e47..f465bb6 100644
+--- a/src/winemetal/unix/winemetal_unix.c
++++ b/src/winemetal/unix/winemetal_unix.c
+@@ -1633,6 +1633,20 @@ _MetalLayer_setProps(void *obj) {
+     layer.displaySyncEnabled = props->display_sync_enabled;
+     layer.drawableSize = CGSizeMake(props->drawable_width, props->drawable_height);
+     layer.pixelFormat = to_metal_pixel_format(props->pixel_format);
++
++    // Wine's MoveWindow resizes the NSWindow but not the content/Metal views.
++    NSView *metalView = (NSView *)[layer delegate];
++    if (metalView) {
++      NSView *contentView = [metalView superview];
++      NSWindow *window = [metalView window];
++      if (contentView && window) {
++        NSRect windowContent = [window contentLayoutRect];
++        if (!NSEqualSizes(contentView.frame.size, windowContent.size))
++          [contentView setFrameSize:windowContent.size];
++        if (!NSEqualSizes(metalView.frame.size, windowContent.size))
++          [metalView setFrame:contentView.bounds];
++      }
++    }
+   });
+   return STATUS_SUCCESS;
+ }
