@@ -41,3 +41,17 @@ wine-dxmt-steam -applaunch 960170
 # shutdown — use Steam's Exit button. If that doesn't work:
 wine-dxmt-steam shutdown
 ```
+
+## Troubleshooting
+
+### DJMAX: "보안 프로그램 초기화에 실패하였습니다" (failed to initialize the security program)
+
+On first launch, XIGNCODE3 downloads its own update (about 12 MB). Under Wine this step sometimes never starts, and DJMAX shows this error after about 60 seconds.
+
+- Quit the game and launch it again. It may take a few tries.
+- Once the update has finished, the game starts normally, including after restarting Steam. `DJMAX RESPECT V_Data/StreamingAssets/Xem/xmag_x64.xem` grows from 8 KB to about 12 MB when it is done.
+- It may come back when XIGNCODE3 is updated again.
+
+The cause is not confirmed. A thread timing issue in Wine is the most likely one. No patch or change to the anti-cheat is involved.
+
+Checked with DJMAX RESPECT V v2.823.3148, Wine 11.23 and DXMT v0.81 on macOS 15.7.7, up to the title screen.
